@@ -1,22 +1,14 @@
-const CACHE = "silvester-v6";
-const SHELL = ["./", "./index.html", "./manifest.webmanifest", "./icon.png", "./trip-sync.js", "./trip-boot.js"];
-
-self.addEventListener("install", e => {
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)));
-  self.skipWaiting();
-});
-
-self.addEventListener("activate", e => {
-  e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim()));
-});
-
-// Stale-while-revalidate für eigene Dateien: sofort aus dem Cache, im Hintergrund aktualisieren
-self.addEventListener("fetch", e => {
-  const url = new URL(e.request.url);
-  if (e.request.method !== "GET" || url.origin !== location.origin) return;
-  e.respondWith(caches.open(CACHE).then(async cache => {
-    const cached = await cache.match(e.request, {ignoreSearch: true});
-    const network = fetch(e.request).then(res => { if (res.ok) cache.put(e.request, res.clone()); return res; }).catch(() => cached);
-    return cached || network;
-  }));
-});
+// Retire the offline-first worker on existing installations. Other Pages apps
+// share this origin, so only remove this app's old cache names.
+self.addEventListener("install", (event) => event.waitUntil(self.skipWaiting()));
+self.addEventListener("activate", (event) =>
+  event.waitUntil(
+    (async () => {
+      const keys = await caches.keys();
+      await Promise.all(
+        keys.filter((key) => /^silvester-v[1-6]$/.test(key)).map((key) => caches.delete(key)),
+      );
+      await self.clients.claim();
+    })(),
+  ),
+);

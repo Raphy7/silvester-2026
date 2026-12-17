@@ -1,4 +1,4 @@
-window.FIREBASE_CONFIG = {
+export const firebaseConfig = {
   apiKey: "AIzaSyBhY-kP0qC7DzgTCUinu58pezGIcNnEST4",
   authDomain: "silvester-26.firebaseapp.com",
   projectId: "silvester-26",

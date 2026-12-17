@@ -1,16 +1,29 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Ein verschlüsseltes JSON-Blob pro Trip (Trip-ID = geheimes UUID, zusätzlich AES-GCM in der App).
+    // Legacy data is read-only during the migration. Remove this match afterwards.
     match /trips/{tripId} {
-      allow read: if request.auth != null;
-      allow create, update: if request.auth != null
-        && request.resource.size() < 500000
-        && request.resource.data.keys().hasOnly(['cipher', 'iv', 'updatedAt', 'updatedBy', 'v'])
-        && request.resource.data.cipher is string
-        && request.resource.data.iv is string
-        && request.resource.data.updatedAt is number;
-      allow delete: if false;
+      allow get: if request.auth != null && tripId.matches('^[0-9a-f-]{36}$');
+    }
+
+    // A random-looking 256-bit document path grants access. No queries or deletes.
+    match /vaults/{address} {
+      function hasAddress() {
+        return request.auth != null && address.matches('^[0-9a-f]{64}$');
+      }
+      function valid(data) {
+        return data.keys().hasOnly(['v', 'revision', 'cipher', 'iv'])
+          && data.v == 2 && data.revision is int
+          && data.iv is string && data.iv.matches('^[a-zA-Z0-9+/]{16}$')
+          && data.cipher is string
+          && data.cipher.size() >= 24 && data.cipher.size() <= 500000;
+      }
+      allow get: if hasAddress();
+      allow create: if hasAddress() && valid(request.resource.data)
+        && request.resource.data.revision == 1;
+      allow update: if hasAddress() && valid(request.resource.data)
+        && request.resource.data.revision == resource.data.revision + 1
+        && request.resource.data.iv != resource.data.iv;
     }
   }
 }
