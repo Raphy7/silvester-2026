@@ -49,9 +49,9 @@ Zugangsdaten unabhängig davon speichern. Alte lokale Kopien und Exporte sind un
 Die statische Vorlage in `data.js` ist **öffentlich** – dort keine vertraulichen Informationen
 eintragen. Auch die Firebase-Webkonfiguration ist öffentlich.
 
-Nach Anmeldung: Open-Meteo erhält die Stadtkoordinaten und den Reisetag; OpenStreetMap
-liefert die angezeigten Kartenkacheln. Google Maps erhält die ausgewählten Ortsangaben
-erst beim Öffnen eines Navigations- oder Routenlinks.
+Nach Anmeldung: Open-Meteo erhält die Stadtkoordinaten und den Reisetag. Google Maps
+liefert die eingebettete Karte für den jeweiligen Tag bzw. ausgewählten Stopp sowie
+die geöffneten Navigations- und Routenlinks.
 
 ## Lokale Entwicklung
 

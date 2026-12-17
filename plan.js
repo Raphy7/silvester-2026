@@ -224,7 +224,7 @@ export function plan(ctx, main) {
     ctx.render();
     document.getElementById(`stop-${index}`)?.scrollIntoView({ block: "nearest" });
   };
-  const map = mapPanel(day, ctx.selected, choose);
+  const map = mapPanel(day, ctx.selected);
   day.items.forEach((item, index) => {
     const row = stop(ctx, item, index, live?.index === ctx.day ? live : null, choose);
     list.append(row);

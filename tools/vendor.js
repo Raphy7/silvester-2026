@@ -24,13 +24,3 @@ for (const name of ["dm-sans", "newsreader"]) {
   await copyFile(`${dir}/LICENSE`, `vendor/${name}-LICENSE.txt`);
   await copyFile(`${dir}/files/${name}-latin-wght-normal.woff2`, `vendor/${name}.woff2`);
 }
-
-for (const file of [
-  "maplibre-gl.mjs",
-  "maplibre-gl-shared.mjs",
-  "maplibre-gl-worker.mjs",
-  "maplibre-gl.css",
-]) {
-  await copyFile(`node_modules/maplibre-gl/dist/${file}`, `vendor/${file}`);
-}
-await copyFile("node_modules/maplibre-gl/LICENSE.txt", "vendor/maplibre-LICENSE.txt");
