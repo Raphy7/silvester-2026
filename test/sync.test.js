@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { DEFAULTS } from "../data.js";
 import { normalize } from "../model.js";
-import { conflict, connect } from "../trip-sync.js";
+import { conflict, connect, unconfirmed } from "../trip-sync.js";
 import { unlock } from "../vault.js";
 
 // No Firebase SDK, network calls, real IDs or persistent storage in these tests.
@@ -71,6 +71,70 @@ test("concurrent devices cannot overwrite stale changes, and logout stops delive
   assert.equal(b.revision, 2);
   assert.equal(store.records.size, 1);
   assert.deepEqual(Object.keys([...store.records.values()][0]).sort(), ["cipher", "iv", "revision", "v"]);
+});
+
+test("a lost response neither blocks the app nor duplicates or loses a change", async () => {
+  const store = memoryStore();
+  const replace = store.replace;
+  const session = await connect(store, { ...credentials(), create: true });
+  const states = [];
+  let received;
+  let report;
+  const watch = store.watch;
+  store.watch = (key, receive, fail, connection) => {
+    report = connection;
+    return watch(key, receive);
+  };
+  session.watch(
+    (data) => {
+      received = data;
+    },
+    assert.fail,
+    (online) => states.push(online),
+  );
+  report(false);
+  report(true);
+  assert.deepEqual(states, [false, true]);
+
+  // Nothing arrives at the server: the save gives up, and the same change can be repeated.
+  const next = structuredClone(session.data);
+  next.packing.unshift(["Schal", false]);
+  store.replace = () => new Promise(() => {});
+  await assert.rejects(session.save(next, 1, 20), { message: unconfirmed });
+  assert.equal(session.revision, 1);
+
+  // It arrives late, after the timeout: repeating it is a conflict instead of a duplicate.
+  let late;
+  store.replace = (...args) => {
+    late = () => replace(...args);
+    return new Promise(() => {});
+  };
+  await assert.rejects(session.save(next, 1, 20), { message: unconfirmed });
+  late();
+  store.replace = replace;
+  await assert.rejects(session.save(next, 1), { message: conflict });
+  await store.flush();
+  assert.equal(session.revision, 2);
+  assert.equal(received.packing.filter(([name]) => name === "Schal").length, 1);
+
+  // The write arrives but its response is lost or replaced by an error: the listener confirms it.
+  store.replace = async (...args) => {
+    replace(...args);
+    await store.flush();
+    return new Promise(() => {});
+  };
+  await session.save(next, 2, 5000);
+  assert.equal(session.revision, 3);
+  store.replace = async (...args) => {
+    replace(...args);
+    await store.flush();
+    throw Object.assign(new Error("offline"), { code: "unavailable" });
+  };
+  await session.save(next, 3, 5000);
+  assert.equal(session.revision, 4);
+  session.close();
+  report(false);
+  assert.equal(states.length, 2);
 });
 
 test("v1 upgrades require the original passphrase and leave the old document untouched", async () => {

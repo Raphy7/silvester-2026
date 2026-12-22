@@ -1,7 +1,8 @@
 import { DEFAULTS, FACTS, PHRASES } from "./data.js";
-import { categories, localTime, normalize, parseAmount, settle } from "./model.js";
-import { el, button, copyId, note, toast } from "./ui.js";
-import { check, edit, field, progress, remove, select } from "./editor.js";
+import { categories, localTime, normalize, parseAmount, parseDate, settle } from "./model.js";
+import { datePicker, nativePicker } from "./picker.js";
+import { el, button, copyId, icon, note, toast } from "./ui.js";
+import { check, edit, field, locateEntry, progress, remove, select } from "./editor.js";
 
 const euros = new Intl.NumberFormat("de-DE", { style: "currency", currency: "EUR" });
 const money = (cents) => euros.format(cents / 100);
@@ -9,22 +10,39 @@ const heading = (title, action) => el("div", "line", el("h2", "", title), action
 const panel = (...content) => el("section", "panel stack", ...content);
 const del = (action) => button("Löschen", action, "trash", "icon danger");
 
-function addExpense(ctx) {
-  const amount = field("Betrag in Euro", "", { decimal: true, placeholder: "0,00" });
-  const name = field("Beschreibung", "", { optional: true, placeholder: "z. B. Abendessen" });
-  const payer = select("Bezahlt von", ctx.data.people, ctx.payer);
-  const category = select("Kategorie", categories);
-  edit(ctx, "Neue Ausgabe", [amount.node, name.node, payer.node, category.node], (draft) => {
-    const value = parseAmount(amount.value);
-    if (!value) throw new Error("Bitte gib einen positiven Betrag mit höchstens zwei Nachkommastellen ein.");
-    draft.expenses.push({
-      a: value,
-      t: name.value,
-      p: payer.input.selectedIndex,
-      c: category.input.value,
-      d: localTime().date,
-    });
+function editExpense(ctx, index) {
+  const item = ctx.data.expenses[index];
+  const amount = field("Betrag in Euro", item ? item.a.toFixed(2).replace(".", ",") : "", {
+    decimal: true,
+    placeholder: "0,00",
   });
+  const name = field("Beschreibung", item?.t, { optional: true, placeholder: "z. B. Abendessen" });
+  const payer = select("Bezahlt von", ctx.data.people, item?.p ?? ctx.payer);
+  const category = select("Kategorie", categories, item ? categories.indexOf(item.c) : 0);
+  const today = localTime(ctx.now()).date;
+  const date = nativePicker()
+    ? field("Datum", item?.d ?? today, { type: "date" })
+    : datePicker("Datum", item?.d ?? today, [today, ...ctx.data.days.map((day) => day.date)]);
+  edit(
+    ctx,
+    item ? "Ausgabe bearbeiten" : "Neue Ausgabe",
+    [amount.node, name.node, el("div", "pair", payer.node, category.node), date.node],
+    (draft) => {
+      const value = parseAmount(amount.value);
+      if (!value)
+        throw new Error("Bitte gib einen positiven Betrag mit höchstens zwei Nachkommastellen ein.");
+      if (!parseDate(date.value, today))
+        throw new Error("Bitte gib das Datum zum Beispiel als 31.12.2026 ein.");
+      draft.expenses[item ? index : draft.expenses.length] = {
+        a: value,
+        t: name.value,
+        p: payer.input.selectedIndex,
+        c: category.input.value,
+        d: date.value,
+      };
+    },
+    { focus: !item },
+  );
 }
 
 function editPeople(ctx) {
@@ -54,9 +72,18 @@ export function expenses(ctx, main) {
   const { people, expenses } = ctx.data;
   const { total, paid, transfers } = settle(ctx.data);
   const summary = panel(
-    el("p", "eyebrow", "Gesamtausgaben"),
-    el("h2", "", money(total)),
-    el("p", "muted", `${money(total / people.length)} pro Person im Durchschnitt`),
+    el(
+      "div",
+      "line",
+      el(
+        "div",
+        "grow",
+        el("p", "eyebrow", "Gesamt"),
+        el("h2", "", money(total)),
+        el("p", "muted", `${money(total / people.length)} pro Person`),
+      ),
+      button("Ausgabe", () => editExpense(ctx), "plus", "primary"),
+    ),
   );
   for (const category of categories) {
     const sum = expenses
@@ -93,31 +120,33 @@ export function expenses(ctx, main) {
   };
   split.append(payer.node);
   const list = el("ul", "rows");
-  const ledger = panel(
-    heading(
-      "Ausgaben",
-      button("Ausgabe", () => addExpense(ctx), "plus", "primary"),
-    ),
-    list,
-  );
-  expenses.forEach((expense, index) => {
+  const ledger = panel(heading("Ausgaben"), list);
+  // Newest first. Entries of the same day keep the order in which they were added.
+  const recent = expenses
+    .map((expense, index) => ({ expense, index }))
+    .sort((a, b) => b.expense.d.localeCompare(a.expense.d) || b.index - a.index);
+  for (const { expense, index } of recent) {
     const label = expense.t || expense.c;
     const date = expense.d.slice(5).split("-").reverse().join(".") + ".";
-    list.prepend(
+    const entry = button(`${label} bearbeiten`, () => editExpense(ctx, index), null, "entry-button");
+    entry.replaceChildren(
+      el(
+        "span",
+        "grow",
+        el("strong", "", label),
+        el("span", "muted", `${people[expense.p]} · ${date} · ${expense.c}`),
+      ),
+      el("span", "amount", euros.format(expense.a)),
+    );
+    list.append(
       el(
         "li",
         "line",
-        el(
-          "div",
-          "grow",
-          el("strong", "", label),
-          el("p", "muted", `${people[expense.p]} · ${date} · ${expense.c}`),
-        ),
-        el("span", "amount", euros.format(expense.a)),
+        entry,
         del(() => remove(ctx, label, (draft) => draft.expenses.splice(index, 1))),
       ),
     );
-  });
+  }
   if (!expenses.length)
     ledger.append(
       el("p", "muted", "Noch keine Ausgaben. Trage die erste Zahlung ein, um die Kosten aufzuteilen."),
@@ -127,47 +156,74 @@ export function expenses(ctx, main) {
 
 export function packing(ctx, main) {
   const list = el("ul", "rows");
-  const add = () => {
-    const name = field("Gegenstand");
-    edit(ctx, "Neu auf die Packliste", [name.node], (draft) => {
-      if (!name.value) throw new Error("Bitte gib einen Gegenstand ein.");
-      draft.packing.push([name.value, false]);
-    });
+  const meter = progress(ctx.data.packing, 1);
+  const input = el("input");
+  input.ariaLabel = input.placeholder = "Neuer Gegenstand";
+  input.maxLength = 256;
+  input.enterKeyHint = "done";
+  // The draft survives a render that is triggered by another device.
+  input.value = ctx.packingDraft ?? "";
+  input.oninput = () => {
+    ctx.packingDraft = input.value;
+  };
+  const submit = el("button", "primary icon-button", icon("plus"));
+  submit.ariaLabel = submit.title = "Hinzufügen";
+  // Keep the keyboard open so that several items can be entered in a row.
+  submit.onpointerdown = (event) => event.preventDefault();
+  const add = el("form", "quick-add", input, submit);
+  add.onsubmit = (event) => {
+    event.preventDefault();
+    const name = input.value.trim();
+    if (!name) return input.focus();
+    if (ctx.blocked()) return;
+    ctx.packingDraft = "";
+    input.focus({ preventScroll: true });
+    ctx.change((draft) => draft.packing.unshift([name, false]));
   };
   ctx.data.packing.forEach(([name, packed], index) => {
-    const box = check(ctx, name, packed, (draft, value) => {
-      draft.packing[index][1] = value;
-    });
+    const label = el("label", packed ? "packed" : "");
+    label.append(
+      check(
+        ctx,
+        name,
+        packed,
+        (draft, value) => {
+          const at = locateEntry(draft.packing, index, (entry) => entry[0] === name);
+          draft.packing[at][1] = value;
+        },
+        (value) => {
+          label.classList.toggle("packed", value);
+          meter.update(ctx.data.packing);
+        },
+      ),
+      name,
+    );
     list.append(
       el(
         "li",
         "line",
-        el("label", packed ? "packed" : "", box, name),
+        label,
         del(() => remove(ctx, name, (draft) => draft.packing.splice(index, 1))),
       ),
     );
   });
-  main.append(
-    el(
-      "div",
-      "narrow",
-      panel(
-        heading("Packliste", button("Hinzufügen", add, "plus", "primary")),
-        progress(ctx.data.packing, 1),
-        list,
-      ),
-    ),
-  );
+  main.append(el("div", "narrow", panel(heading("Packliste"), meter.node, add, list)));
 }
 
 function booking(ctx, index) {
   const item = ctx.data.bookings[index];
   const name = field("Titel", item?.k);
   const text = field("Buchungsdaten und Adresse", item?.v, { optional: true, multiline: true, limit: 8192 });
-  edit(ctx, item ? "Buchung bearbeiten" : "Neue Buchung", [name.node, text.node], (draft) => {
-    if (!name.value) throw new Error("Bitte gib einen Titel ein.");
-    draft.bookings[index ?? draft.bookings.length] = { k: name.value, v: text.value };
-  });
+  edit(
+    ctx,
+    item ? "Buchung bearbeiten" : "Neue Buchung",
+    [name.node, text.node],
+    (draft) => {
+      if (!name.value) throw new Error("Bitte gib einen Titel ein.");
+      draft.bookings[index ?? draft.bookings.length] = { k: name.value, v: text.value };
+    },
+    { focus: !item },
+  );
 }
 
 export function info(ctx, main) {
@@ -233,7 +289,7 @@ function replace(ctx, input, title) {
       ),
     ],
     (draft) => Object.assign(draft, data),
-    "Alles ersetzen",
+    { submitText: "Alles ersetzen", danger: true },
   );
 }
 

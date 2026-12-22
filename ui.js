@@ -18,6 +18,7 @@ const paths = {
   edit: "M4 16 17 3l4 4L8 20l-5 1Zm10-10 4 4",
   pin: "M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0Zm-5 0a3 3 0 1 1-6 0 3 3 0 1 1 6 0",
   route: "M3 5l6-2 6 2 6-2v16l-6 2-6-2-6 2zM9 3v16m6-14v16",
+  clock: "M12 7v5l3 2M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0",
   plus: "M5 12h14M12 5v14",
   close: "M6 6l12 12M18 6 6 18",
   up: "M5 15l7-7 7 7",
@@ -27,6 +28,7 @@ const paths = {
 };
 
 export const $ = (id) => document.getElementById(id);
+export const reducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 export function icon(name) {
   const ns = "http://www.w3.org/2000/svg";

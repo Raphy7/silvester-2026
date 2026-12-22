@@ -47,7 +47,7 @@ export function normalize(input) {
         checked(item[4]),
       ];
     });
-    return { ...template, title: title(day.title), items };
+    return { ...template, title: title(day.title), items: schedule(items) };
   });
   const people = list(source.people, 20).map((name) => text(name, 80).trim());
   check(people.length && people.every(Boolean) && new Set(people).size === people.length);
@@ -100,6 +100,64 @@ export function minutes(time) {
   if (!match) return null;
   const value = Number(match[1]) * 60 + Number(match[2]);
   return value < 300 ? value + 1440 : value;
+}
+
+// Everything except the done flag identifies a stop.
+export const sameStop = (a, b) => [0, 1, 2, 3].every((i) => a[i] === b[i]);
+
+// Order stops by start time. A stop without a time stays behind the stop it currently follows.
+export function schedule(items) {
+  let at = -Infinity;
+  return items
+    .map((item) => ({ item, at: (at = minutes(item[0]) ?? at) }))
+    .sort((a, b) => (a.at === b.at ? 0 : a.at - b.at))
+    .map(({ item }) => item);
+}
+
+// Stored times are text such as "13:15–14:15" or "ca. 12:30"; time inputs need HH:MM.
+export function parseRange(text) {
+  const [start = "", end = ""] = (text.match(/\b(?:[01]?\d|2[0-3]):[0-5]\d\b/g) ?? []).map((time) =>
+    time.padStart(5, "0"),
+  );
+  return { start, end };
+}
+
+// Accepts what people type on a keyboard: 18:30, 18.30, 1830, 930, 18 or 18 Uhr.
+export function parseTime(text) {
+  const match = /^(\d{1,2})(?:[:.,h ]?(\d{2}))?$/.exec(text.trim().replace(/\s*uhr$/i, ""));
+  if (!match || match[1] > 23 || match[2] > 59) return null;
+  return `${match[1].padStart(2, "0")}:${match[2] ?? "00"}`;
+}
+
+// Accepts 31.12., 31.12.26, 31.12.2026 and ISO dates. A missing year is the one closest to `near`.
+export function parseDate(text, near) {
+  const iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text.trim());
+  const match = iso ?? /^(\d{1,2})\.(\d{1,2})\.?(\d{4}|\d{2})?$/.exec(text.trim());
+  if (!match) return null;
+  const [year, month, day] = iso ? iso.slice(1) : [match[3], match[2], match[1]];
+  const valid = (value) => {
+    const date = `${value}-${month.padStart(2, "0")}-${day.padStart(2, "0")}`;
+    const time = Date.parse(date);
+    return !Number.isNaN(time) && new Date(time).toISOString().startsWith(date) ? date : null;
+  };
+  if (year) return valid(year.length === 2 ? `20${year}` : year);
+  const base = Number(near.slice(0, 4));
+  const distance = (date) => Math.abs(Date.parse(date) - Date.parse(near));
+  return (
+    [base - 1, base, base + 1]
+      .map(valid)
+      .filter(Boolean)
+      .sort((a, b) => distance(a) - distance(b))[0] ?? null
+  );
+}
+
+export function formatRange(start, end) {
+  if (!end || end === start) return start;
+  if (!start) throw new Error("Bitte gib auch eine Startzeit an.");
+  // Ranges may cross midnight, but a longer span means that start and end are swapped.
+  if ((minutes(end) - minutes(start) + 2880) % 1440 > 720)
+    throw new Error("Das Ende liegt vor dem Beginn. Bitte prüfe die Uhrzeiten.");
+  return `${start}–${end}`;
 }
 
 const clock = new Intl.DateTimeFormat("sv-SE", {

@@ -154,7 +154,7 @@ async function submit(event) {
     };
     const view = mount({ session, id, created: creating, legacyAvailable, logout: () => lock(), fail });
     dispose = view.dispose;
-    session.watch(view.receive, fail);
+    session.watch(view.receive, fail, view.connection);
   } catch (error) {
     if (token !== attempt) return;
     if (active) return lock(message(error));
@@ -190,8 +190,24 @@ $("theme").onclick = () => {
   }
 };
 mode(false);
+// iOS lays the keyboard over the page. Dialogs use the part that remains visible.
+function measure() {
+  const { style } = document.documentElement;
+  style.setProperty("--view-height", `${visualViewport.height}px`);
+  style.setProperty("--view-top", `${visualViewport.offsetTop}px`);
+}
+if (window.visualViewport) {
+  visualViewport.addEventListener("resize", () => {
+    measure();
+    const field = document.activeElement;
+    if (field?.matches("dialog :is(input, textarea)")) field.scrollIntoView({ block: "nearest" });
+  });
+  visualViewport.addEventListener("scroll", measure);
+  measure();
+}
+// An open trip stays readable without a connection. Only a pending login is cancelled.
 addEventListener("offline", () => {
-  if (active || $("submit").disabled) lock("Kein Netz. Melde dich wieder an, sobald du online bist.");
+  if (!active && $("submit").disabled) lock("Kein Netz. Melde dich wieder an, sobald du online bist.");
 });
 addEventListener("pagehide", () => lock());
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("./sw.js").catch(() => {});

@@ -1,15 +1,18 @@
+import { formatRange, parseRange, parseTime } from "./model.js";
+import { nativePicker, timePicker } from "./picker.js";
+import { conflict } from "./trip-sync.js";
 import { $, el, button } from "./ui.js";
 
 export function field(label, value = "", options = {}) {
-  const node = el("label", "field", label);
   const input = el(options.multiline ? "textarea" : "input");
+  if (options.type) input.type = options.type;
   input.value = value;
-  input.maxLength = options.limit ?? 256;
+  if (!options.type) input.maxLength = options.limit ?? 256;
   input.required = !options.optional;
   input.placeholder = options.placeholder ?? "";
-  if (options.multiline) input.rows = 4;
+  if (options.multiline) input.rows = options.rows ?? 4;
   if (options.decimal) input.inputMode = "decimal";
-  node.append(input);
+  const node = el("label", "field", label, input, options.hint && el("small", "hint", options.hint));
   return {
     node,
     input,
@@ -26,25 +29,78 @@ export function select(label, values, index = 0) {
   return { node: el("label", "field", label, input), input };
 }
 
-// Each dialog owns an isolated draft and the revision on which it was based.
-export function edit(ctx, title, content, apply, submitText = "Speichern") {
-  const revision = ctx.revision;
+// Time fields for a stored text. Wording such as "ca. 12:30" survives until the time is changed.
+export function timeRange(text) {
+  const before = parseRange(text);
+  const time = (label, value, after) =>
+    nativePicker() ? field(label, value, { type: "time", optional: true }) : timePicker(label, value, after);
+  const start = time("Von", before.start);
+  const end = time("Bis (optional)", before.end, () => start.value);
+  const hint = el("small", "hint");
+  let cleared = false;
+  const update = () => {
+    const unknown = text && !before.start && !cleared && !start.value;
+    // Keep the space reserved, so the fields do not change their width while typing.
+    clear.style.visibility = start.value || end.value || unknown ? "" : "hidden";
+    // Wait for a complete time: the "1" of "18:30" is not one o'clock yet.
+    const night = start.value === start.input.value && start.value && start.value < "05:00";
+    hint.textContent = unknown
+      ? `Bisher „${text}“. Wähle eine Uhrzeit, damit der Stopp einsortiert wird.`
+      : night
+        ? "Vor 5 Uhr zählt zur Nacht am Ende dieses Tages."
+        : "";
+  };
+  const clear = button(
+    "Uhrzeit entfernen",
+    () => {
+      cleared = true;
+      start.input.value = end.input.value = "";
+      update();
+    },
+    "close",
+    "icon",
+  );
+  for (const { input } of [start, end]) {
+    input.addEventListener("input", update);
+    input.addEventListener("blur", update);
+  }
+  update();
+  return {
+    node: el("div", "times", start.node, end.node, clear, hint),
+    get value() {
+      if (!cleared && start.value === before.start && end.value === before.end) return text;
+      for (const { value } of [start, end]) {
+        if (value && !parseTime(value))
+          throw new Error(`„${value}“ ist keine Uhrzeit. Schreibe sie zum Beispiel als 18:30.`);
+      }
+      return formatRange(start.value, end.value);
+    },
+  };
+}
+
+// Each dialog owns an isolated draft and the version on which it was based.
+export function edit(ctx, title, content, apply, options = {}) {
+  if (ctx.blocked()) return;
+  const { submitText = "Speichern", danger = false, focus = true, saved } = options;
+  const version = ctx.version;
   const dialog = $("dialog");
   const error = el("p", "error");
   error.role = "alert";
   const close = () => dialog.close();
-  const submit = el("button", "primary", submitText);
+  const submit = el("button", danger ? "primary destructive" : "primary", submitText);
   const form = el(
     "form",
-    "stack",
-    el("div", "line", el("h2", "", title), button("Schließen", close, "close", "icon")),
-    ...content,
-    error,
-    el("div", "actions", button("Abbrechen", close), submit),
+    "sheet",
+    el("div", "line sheet-head", el("h2", "", title), button("Schließen", close, "close", "icon")),
+    el("div", "stack sheet-body", ...content),
+    el("div", "sheet-foot", error, el("div", "actions", button("Abbrechen", close), submit)),
   );
   dialog.replaceChildren(form);
   dialog.setAttribute("aria-label", title);
-  dialog.onclose = () => dialog.replaceChildren();
+  // The event arrives late, possibly after the next dialog has already opened.
+  dialog.onclose = () => {
+    if (!dialog.open) dialog.replaceChildren();
+  };
   dialog.oncancel = (event) => {
     if (submit.disabled) event.preventDefault();
   };
@@ -54,8 +110,9 @@ export function edit(ctx, title, content, apply, submitText = "Speichern") {
     submit.disabled = true;
     form.inert = true;
     submit.textContent = "Speichert …";
+    error.textContent = "";
     try {
-      await ctx.save(apply, revision);
+      await ctx.save(apply, version, saved);
       if (form.isConnected) close();
     } catch (problem) {
       error.textContent = problem.message;
@@ -65,39 +122,55 @@ export function edit(ctx, title, content, apply, submitText = "Speichern") {
       submit.disabled = false;
     }
   };
-  const first = form.querySelector("input, textarea");
+  // Do not cover an existing entry with the keyboard before the user picks a field.
+  const first = focus && form.querySelector("input, textarea");
   if (first) first.autofocus = true;
+  else form.querySelector("h2").tabIndex = -1;
   dialog.showModal();
+  if (!first) form.querySelector("h2").focus();
 }
 
 export function remove(ctx, name, action) {
-  edit(
-    ctx,
-    "Eintrag löschen?",
-    [el("p", "", `„${name}“ wird für alle Reisenden gelöscht.`)],
-    action,
-    "Löschen",
-  );
+  edit(ctx, "Eintrag löschen?", [el("p", "", `„${name}“ wird für alle Reisenden gelöscht.`)], action, {
+    submitText: "Löschen",
+    danger: true,
+  });
 }
 
-export function check(ctx, label, done, change) {
+// Other changes may be saved before a queued action, so look its entry up again.
+export function locateEntry(list, index, same) {
+  if (list[index] && same(list[index])) return index;
+  const found = list.findIndex(same);
+  if (found < 0) throw new Error(conflict);
+  return found;
+}
+
+export function check(ctx, label, done, change, paint) {
   const input = el("input");
   input.type = "checkbox";
   input.checked = done;
   input.ariaLabel = label;
-  input.onchange = async () => {
+  input.onchange = () => {
     const checked = input.checked;
-    input.checked = done;
-    await ctx.change((draft) => change(draft, checked));
+    if (ctx.blocked()) {
+      input.checked = !checked;
+      return;
+    }
+    ctx.change((draft) => change(draft, checked), true);
+    paint(checked);
   };
   return input;
 }
 
 export function progress(items, index) {
-  const done = items.filter((item) => item[index]).length;
   const meter = el("progress");
-  meter.value = done;
   meter.max = items.length || 1;
   meter.ariaLabel = "Fortschritt";
-  return el("div", "meter", meter, `${done} / ${items.length}`);
+  const text = el("span");
+  const update = (list) => {
+    meter.value = list.filter((item) => item[index]).length;
+    text.textContent = `${meter.value} / ${list.length}`;
+  };
+  update(items);
+  return { node: el("div", "meter", meter, text), update };
 }

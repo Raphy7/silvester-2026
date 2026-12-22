@@ -13,9 +13,10 @@ App umstellen. Kein automatisches Deployment durch `npm test` oder `npm run vend
 - **Anmelden** mit vorhandener Trip-ID und Passphrase. Nur für einen neuen, unabhängigen
   gemeinsamen Stand **Reise erstellen** wählen.
 - **Reiseplan:** Tag antippen oder wischen, Stopps abhaken, Ort und Navigation öffnen.
-  Unter „Bearbeiten“ lassen sich Titel und Stopps ändern, verschieben und sortieren.
-  Die Karte zeigt bekannte Orte näherungsweise. Freitextorte über Google Maps öffnen.
-- **Kasse:** Ausgaben mit Kategorie und Zahler erfassen. Die Abrechnung erfolgt in Cent;
+  „Stopp hinzufügen“ braucht nur einen Ortsnamen; die Vorschau zeigt sofort, was Google Maps findet.
+  Stopps sind immer nach Uhrzeit sortiert, Zeiten vor 5 Uhr zählen zur Nacht am Ende des Tages.
+  Unter „Bearbeiten“ lassen sich Titel und Stopps ändern. Nur Stopps ohne Uhrzeit werden von Hand verschoben.
+- **Kasse:** Ausgaben mit Kategorie, Zahler und Datum erfassen, zum Bearbeiten antippen. Die Abrechnung erfolgt in Cent;
   einzelne Restcent werden in der Reihenfolge der Reisenden zugeteilt.
 - **Packliste und Infos:** gemeinsame Checkliste, Buchungen, Adressen, Reisetipps und Sprachführer.
 - **Zugang:** Trip-ID kopieren, abmelden, Klartext-Backup exportieren oder importieren.
@@ -23,10 +24,13 @@ App umstellen. Kein automatisches Deployment durch `npm test` oder `npm run vend
 - **Countdown:** bis zur Landung, danach bis Mitternacht in Tallinn. Antippen startet
   das Feuerwerk. Bei reduzierten Bewegungseinstellungen entfällt der Effekt.
 
-Änderungen werden erst nach Serverbestätigung übernommen. Bei gleichzeitiger Bearbeitung
+Dialoge schließen erst nach Serverbestätigung. Abhaken, Verschieben und neue Packeinträge erscheinen
+sofort und werden mit einem Hinweis zurückgenommen, falls der Server sie ablehnt. Bei gleichzeitiger Bearbeitung
 bleibt der neuere Cloud-Stand erhalten. Einen veralteten Dialog schließen und die Änderung
-auf dem aktuellen Stand erneut vornehmen. Bei Netzverlust sperrt sich die App;
-ungespeicherte Eingaben gehen dabei verloren. Kein Offline-Modus.
+auf dem aktuellen Stand erneut vornehmen. Ohne Netz bleibt die geöffnete Reise
+lesbar, Änderungen sind bis zur Wiederverbindung gesperrt. Es gibt bewusst keine Warteschlange für
+später, damit alte Änderungen nichts überschreiben. Eingaben in einem offenen Dialog bleiben stehen.
+Der Stand liegt nur im Arbeitsspeicher: Neu laden oder anmelden geht nur mit Internetverbindung.
 
 ## Daten und Zugriffsmodell
 
@@ -72,4 +76,5 @@ Keine CDN-Skripte zur Laufzeit. `sw.js` entfernt frühere Offline-Caches.
 
 `trip-boot.js` steuert die Anmeldung, `trip-sync.js` die Sitzung und `firebase-store.js`
 die Datenbankzugriffe. `model.js` prüft eingelesene Daten und berechnet Zeiten und Salden.
-`app.js`, `plan.js`, `map.js`, `sections.js`, `editor.js` und `ui.js` bilden die Oberfläche.
+`app.js`, `plan.js`, `map.js`, `sections.js`, `editor.js`, `picker.js` und `ui.js` bilden die Oberfläche.
+`picker.js` liefert die Zeit- und Datumsfelder für den Desktop; auf Touch-Geräten gelten die des Systems.
